@@ -82,30 +82,38 @@ class Indicator:
         self.menu_open = False
         self.hover_locked = False
         self.island_size = COMPACT_DIMENSIONS
+        self.next_display_check = time.monotonic()+2
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title(APP_NAME)
+        from PIL import ImageTk
+        from icons import render_g_icon
+        # Keep the same identity in Windows previews/dialogs as in the notification area.
+        self.window_icon = ImageTk.PhotoImage(render_g_icon(64), master=self.root)
+        self.root.iconphoto(True, self.window_icon)
         self.root.configure(bg=BG)
         self.root.overrideredirect(not args.qa_window)
         self.root.attributes('-topmost', True)
         # Restore on the selected monitor; recover to the nearest monitor if it was removed.
-        self.compact_anchor = (int(self.config.get('x', 40)), int(self.config.get('y', 80)))
+        saved_anchor = (int(self.config.get('x', 40)), int(self.config.get('y', 80)))
+        self.monitor_area = desktop_work_area(saved_anchor[0]+23, saved_anchor[1]+23)
+        self.compact_anchor = self.visible_anchor(saved_anchor, self.monitor_area)
+        # A missing/late monitor must not replace the user's remembered location.
+        self.fallback_anchor = saved_anchor if self.compact_anchor != saved_anchor else None
         x, y = self.position_for_size(*COMPACT_DIMENSIONS)
-        self.compact_anchor = (x+(COMPACT_DIMENSIONS[0]-COMPACT_SIZE)//2, y)
         self.window_position = (x, y)
         self.root.geometry(f'{COMPACT_DIMENSIONS[0]}x{COMPACT_DIMENSIONS[1]}+{x}+{y}')
         self.frame = tk.Frame(self.root, bg=BG)
         self.frame.pack(fill='both', expand=True)
-        self.heading = tk.Label(self.frame, text='●  G HUB  /  PROFILE', fg='#32b9ef', bg=BG,
-                                font=('Segoe UI', 9, 'bold'), anchor='w')
-        self.heading.place(x=16, y=10, width=300)
+        self.heading = tk.Label(self.frame, text='G', fg='#32b9ef', bg=BG,
+                                font=('Segoe UI', 15, 'bold'), anchor='center')
         self.button = tk.Label(self.frame, text='⋯', fg='#cbd0da', bg=BG, font=('Segoe UI', 18))
         self.button.place(x=337, y=3, width=30, height=28)
         self.label = tk.Label(self.frame, text='Connecting…', fg='#f6f7fa', bg=BG,
-                              font=('Segoe UI', 13, 'bold'), anchor='w', wraplength=344, justify='left')
+                              font=('Segoe UI', 13, 'bold'), anchor='center', wraplength=336, justify='center')
         self.label.place(x=16, y=36, width=348, height=48)
         self.detail = tk.Label(self.frame, text='Reading directly from G HUB', fg='#a6aebb', bg=BG,
-                               font=('Segoe UI', 9), anchor='w')
+                               font=('Segoe UI', 9), anchor='center')
         self.detail.place(x=16, y=92, width=348)
         self.compact = tk.Frame(self.frame, bg=BG, cursor='hand2')
         self.compact_icon = tk.Label(self.compact, text='G', fg='#32b9ef', bg=BG,
@@ -119,11 +127,13 @@ class Indicator:
                                    width=COMPACT_DIMENSIONS[0], height=18)
         self.compact.place(x=0, y=0, relwidth=1, relheight=1)
         self.compact.lift()
+        self.layout_controls()
         self.notifications = tk.BooleanVar(value=bool(self.config.get('notifications', False)))
         self.tray_enabled = tk.BooleanVar(value=bool(self.config.get('tray', True)))
         try:
-            startup_enabled = startup.is_enabled()
-        except OSError:
+            startup_enabled = (startup.is_enabled() if getattr(args, 'startup', False)
+                               else startup.refresh_registration(self.startup_command()))
+        except (OSError, ValueError):
             startup_enabled = False
         self.startup_enabled = tk.BooleanVar(value=startup_enabled)
         self.menu = tk.Menu(self.root, tearoff=False)
@@ -133,7 +143,7 @@ class Indicator:
         self.menu.add_command(label='Show / hide overlay', command=self.toggle_overlay)
         self.menu.add_checkbutton(label='Notify when profile changes', variable=self.notifications, command=self.save)
         self.menu.add_checkbutton(label='Tray icon', variable=self.tray_enabled, command=self.toggle_tray)
-        self.menu.add_checkbutton(label='Start with Windows', variable=self.startup_enabled, command=self.toggle_startup)
+        self.menu.add_checkbutton(label='Run at Windows startup', variable=self.startup_enabled, command=self.toggle_startup)
         self.menu.add_separator()
         self.menu.add_command(label='Connection details / limitations', command=self.about)
         self.menu.add_command(label='Reset position', command=self.reset_position)
@@ -264,6 +274,7 @@ class Indicator:
             self.detail.config(text='Live response expired • retrying')
             self.compact_icon.config(fg='#f2b66e')
             self.compact_caption.config(text='Unavailable', fg='#f2b66e')
+        self.check_display_position()
         self.request_glass()
         self.pump_job = self.root.after(100, self.pump)
 
@@ -339,8 +350,8 @@ class Indicator:
 
     def show_menu(self, x, y):
         try:
-            self.startup_enabled.set(startup.is_enabled())
-        except OSError:
+            self.startup_enabled.set(startup.refresh_registration(self.startup_command()))
+        except (OSError, ValueError):
             pass
         self.menu_open = True
         if self.collapse_job:
@@ -398,12 +409,15 @@ class Indicator:
         detail = self.detail.cget('text')
         accent = (73, 210, 255) if self.compact_icon.cget('fg') == '#32b9ef' else (255, 184, 112)
         x, y = self.window_position
-        signature = (width, height, label, detail, accent, x, y)
+        center = self.glyph_position()
+        mode = self.visual_layout()['mode']
+        signature = (width, height, label, detail, accent, center, mode, x, y)
         if signature == self.glass_signature:
             return
-        art_key = (width, height, label, detail, accent)
+        art_key = (width, height, label, detail, accent, center, mode)
         if art_key != self.glass_art_key:
-            self.glass_artwork = self.glass_renderer.render(width, height, progress, label, detail, accent)
+            self.glass_artwork = self.glass_renderer.render(width, height, progress, label, detail,
+                                                           accent, circle_center=center, layout_mode=mode)
             self.glass_art_key = art_key
         self.glass_presenter.present(self.glass_artwork, x, y)
         self.glass_signature = signature
@@ -452,8 +466,6 @@ class Indicator:
         end_w, end_h = EXPANDED_SIZE if expanding else COMPACT_DIMENSIONS
         # Layout always comes from the user's saved compact anchor, never a pending
         # Tk geometry update or the temporarily clamped expanded window position.
-        start_x, start_y = self.window_position
-        end_x, end_y = self.position_for_size(end_w, end_h)
         began = time.monotonic()
         self.compact.lift()
 
@@ -463,10 +475,10 @@ class Indicator:
             eased = (1-(1+8*progress)*math.exp(-8*progress))/(1-9*math.exp(-8))
             width = round(start_w+(end_w-start_w)*eased)
             height = round(start_h+(end_h-start_h)*eased)
-            x = round(start_x+(end_x-start_x)*eased)
-            y = round(start_y+(end_y-start_y)*eased)
+            x, y = self.position_for_size(width, height)
             self.island_size = (width, height)
             self.window_position = (x, y)
+            self.layout_controls()
             self.root.geometry(f'{width}x{height}+{x}+{y}')
             self.round_window(width, height)
             if expanding and progress > 0.65:
@@ -494,8 +506,10 @@ class Indicator:
         width, height = EXPANDED_SIZE if self.expanded else COMPACT_DIMENSIONS
         self.island_size = (width, height)
         self.compact_anchor = (40, 80)
+        self.fallback_anchor = None
         x, y = self.position_for_size(width, height)
         self.window_position = (x, y)
+        self.layout_controls()
         self.root.geometry(f'{width}x{height}+{x}+{y}')
         self.round_window(width, height)
         self.save()
@@ -503,11 +517,15 @@ class Indicator:
     def toggle_startup(self):
         enabled = self.startup_enabled.get()
         try:
-            db = self.args.db if self.args.db != DEFAULT_DB else None
-            startup.set_enabled(enabled, startup.launch_command(self.args.port, db))
+            startup.set_enabled(enabled, self.startup_command())
+            self.startup_enabled.set(startup.is_enabled())
         except (OSError, ValueError) as exc:
             self.startup_enabled.set(not enabled)
             messagebox.showerror('Windows startup', 'Could not update Windows startup:\n' + str(exc), parent=self.root)
+
+    def startup_command(self):
+        db = self.args.db if self.args.db != DEFAULT_DB else None
+        return startup.launch_command(self.args.port, db)
 
     def start_drag(self, event):
         if self.animation_job:
@@ -522,10 +540,16 @@ class Indicator:
         if self.drag:
             if self.drag_origin and max(abs(event.x_root-self.drag_origin[0]), abs(event.y_root-self.drag_origin[1])) > 4:
                 self.drag_moved = True
+            if not self.drag_moved:
+                return
             x, y = event.x_root-self.drag[0], event.y_root-self.drag[1]
+            old_x, old_y = self.window_position
+            # Translate the glyph's anchor, preserving its offset even when the panel
+            # has been clamped at a monitor edge or an animation was interrupted.
+            ax, ay = self.compact_anchor
+            self.compact_anchor = (ax+x-old_x, ay+y-old_y)
+            self.fallback_anchor = None
             self.window_position = (x, y)
-            if self.drag_moved:
-                self.compact_anchor = (x+(self.island_size[0]-COMPACT_SIZE)//2, y)
             self.root.geometry(f'+{x}+{y}')
             self.request_glass()
 
@@ -548,7 +572,8 @@ class Indicator:
     def save(self):
         try:
             HOME.mkdir(parents=True, exist_ok=True)
-            value = {'x': self.compact_anchor[0], 'y': self.compact_anchor[1],
+            anchor = self.fallback_anchor or self.compact_anchor
+            value = {'x': anchor[0], 'y': anchor[1],
                      'notifications': self.notifications.get(), 'tray': self.tray_enabled.get()}
             temp = CONFIG.with_suffix('.tmp')
             temp.write_text(json.dumps(value), encoding='utf-8')
@@ -556,12 +581,76 @@ class Indicator:
         except OSError:
             pass
 
-    def position_for_size(self, width, height):
+    @staticmethod
+    def visible_anchor(anchor, area):
+        left, top, right, bottom = area
+        ax, ay = anchor
+        return (max(left, min(ax, right-COMPACT_SIZE)),
+                max(top, min(ay, bottom-COMPACT_SIZE)))
+
+    def check_display_position(self, force=False):
+        now = time.monotonic()
+        if not force and now < self.next_display_check:
+            return
+        self.next_display_check = now+2
+        if self.drag or self.menu_open or self.animating:
+            return
+        preferred = self.fallback_anchor or self.compact_anchor
+        try:
+            area = desktop_work_area(preferred[0]+23, preferred[1]+23)
+        except OSError:
+            return  # Keep the current placement until Windows reports a monitor again.
+        if area == self.monitor_area:
+            return
+        self.monitor_area = area
+        self.compact_anchor = self.visible_anchor(preferred, area)
+        self.fallback_anchor = preferred if self.compact_anchor != preferred else None
+        width, height = self.island_size
+        x, y = self.position_for_size(width, height, work_area=area)
+        self.window_position = (x, y)
+        self.layout_controls(work_area=area)
+        self.root.geometry(f'{width}x{height}+{x}+{y}')
+        self.round_window(width, height)
+
+    def position_for_size(self, width, height, work_area=None):
         circle_x, top = self.compact_anchor
-        left, monitor_top, right, bottom = desktop_work_area(circle_x+COMPACT_SIZE/2, top+COMPACT_SIZE/2)
+        left, monitor_top, right, bottom = (work_area if work_area is not None else
+            desktop_work_area(circle_x+COMPACT_SIZE/2, top+COMPACT_SIZE/2))
         x = round(circle_x+COMPACT_SIZE/2-width/2)
         return (max(left, min(x, right-width)),
                 max(monitor_top, min(top, bottom-height)))
+
+    def glyph_position(self):
+        """Local coordinates of the user's fixed screen-space G center."""
+        ax, ay = self.compact_anchor
+        x, y = self.window_position
+        return ax+COMPACT_SIZE//2-x, ay+COMPACT_SIZE//2-y
+
+    def layout_controls(self, work_area=None):
+        """Keep Tk hit targets aligned with the layered artwork, including at edges."""
+        width, height = self.island_size
+        gx, gy = self.glyph_position()
+        layout = self.visual_layout(work_area=work_area)
+        menu_x, menu_y = layout['menu']
+        caption_x, caption_y = layout['caption']
+        self.heading.place(x=gx-23, y=gy-23, width=46, height=46)
+        self.compact_icon.place(relx=0, x=gx-23, y=gy-23, width=46, height=46)
+        self.compact_caption.place(relx=0, x=caption_x-56, y=caption_y-9, width=112, height=18)
+        self.button.place(x=menu_x-15, y=menu_y-13, width=30, height=28)
+        text_left = layout['text_center']-layout['text_width']/2
+        self.label.place(x=text_left, y=layout['title_y']-3, width=layout['text_width'],
+                         height=22*layout['max_lines'])
+        self.label.config(wraplength=max(1, layout['text_width']))
+        self.detail.place(x=text_left, y=layout['detail_y']-3, width=layout['text_width'])
+
+    def visual_layout(self, work_area=None):
+        from glass import island_layout
+        # Select the final expanded arrangement before the animation starts, so text
+        # fades into a stable layout instead of jumping as the window grows.
+        x, y = self.position_for_size(*EXPANDED_SIZE, work_area=work_area)
+        ax, ay = self.compact_anchor
+        mode = island_layout(*EXPANDED_SIZE, (ax+23-x, ay+23-y))['mode']
+        return island_layout(*self.island_size, self.glyph_position(), mode=mode)
 
     def about(self):
         value = self.current
@@ -600,6 +689,7 @@ def main():
     parser.add_argument('--diagnose', type=Path, help='Write a minimal local live-read report and exit')
     parser.add_argument('--smoke-seconds', type=float, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--qa-window', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--startup', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('Port must be between 1 and 65535')

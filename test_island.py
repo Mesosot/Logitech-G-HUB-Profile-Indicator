@@ -12,10 +12,14 @@ import app
 class IslandTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
+        self.registry = SimpleNamespace(refresh_registration=app.startup.refresh_registration,
+            is_enabled=app.startup.is_enabled, set_enabled=app.startup.set_enabled,
+            startup_command=app.startup.startup_command)
         self.patches = [patch.object(app, 'HOME', Path(self.folder.name)),
                         patch.object(app, 'CONFIG', Path(self.folder.name)/'config.json'),
                         patch.object(app.Indicator, 'worker'),
                         patch.object(app.threading, 'Thread'),
+                        patch.object(app.startup, 'refresh_registration', return_value=False),
                         patch.object(app, 'load_config', return_value={'tray': False, 'x': 600, 'y': 250}),
                         patch.object(app, 'COLLAPSE_DELAY_MS', 900),
                         patch.object(app, 'PROFILE_CHANGE_DELAY_MS', 450)]
@@ -24,6 +28,7 @@ class IslandTests(unittest.TestCase):
         self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
                                                qa_window=True, smoke_seconds=0))
         self.ui.hover_locked = True
+        self.ui.next_display_check = float('inf')
         self.ui.root.update()
 
     def tearDown(self):
@@ -149,6 +154,176 @@ class IslandTests(unittest.TestCase):
             self.settle()
             self.assertEqual(self.ui.compact_anchor, anchor)
             self.assertEqual(self.ui.window_position, self.ui.position_for_size(*app.COMPACT_DIMENSIONS))
+
+    def assert_g_stays_at(self, center, seconds=0.43):
+        deadline = time.monotonic()+seconds
+        samples = 0
+        while time.monotonic() < deadline:
+            self.ui.root.update()
+            gx, gy = self.ui.glyph_position()
+            x, y = self.ui.window_position
+            self.assertEqual((x+gx, y+gy), center)
+            samples += 1
+            time.sleep(0.005)
+        self.assertGreater(samples, 2)
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1200, 800))
+    def test_visible_g_center_is_fixed_through_animation_and_screen_edge_clamping(self, area):
+        for anchor in [(600, 250), (33, 20), (1121, 732)]:
+            self.ui.compact_anchor = anchor
+            self.ui.island_size = app.COMPACT_DIMENSIONS
+            self.ui.window_position = self.ui.position_for_size(*app.COMPACT_DIMENSIONS)
+            center = (anchor[0]+23, anchor[1]+23)
+            self.ui.expand()
+            self.assert_g_stays_at(center)
+            self.ui.collapse()
+            self.assert_g_stays_at(center)
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1200, 800))
+    def test_drag_clamped_expanded_panel_moves_g_by_drag_distance_and_survives_restart(self, area):
+        self.ui.compact_anchor = (1121, 732)
+        self.ui.window_position = self.ui.position_for_size(*app.COMPACT_DIMENSIONS)
+        self.ui.expand()
+        self.settle()
+        self.drag_by(-60, -45)
+        expected = (1061, 687)
+        self.assertEqual(self.ui.compact_anchor, expected)
+        self.assert_g_stays_at((1084, 710), 0.08)
+        self.ui.collapse()
+        self.assert_g_stays_at((1084, 710))
+        self.ui.save()
+        # Use the real loader against the saved config, preserving the existing x/y format.
+        import json
+        saved = json.loads(app.CONFIG.read_text())
+        self.assertEqual((saved['x'], saved['y']), expected)
+        self.ui.quit()
+        with patch.object(app, 'load_config', return_value=saved):
+            self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
+                                                   qa_window=True, smoke_seconds=0))
+        self.ui.hover_locked = True
+        self.ui.root.update()
+        gx, gy = self.ui.glyph_position()
+        x, y = self.ui.window_position
+        self.assertEqual((x+gx, y+gy), (1084, 710))
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1200, 800))
+    def test_restoring_near_monitor_borders_preserves_visible_g_center(self, area):
+        for anchor in [(0, 80), (1154, 80), (600, 754), (0, 0)]:
+            self.ui.quit()
+            with patch.object(app, 'load_config', return_value={'tray': False,
+                                                               'x': anchor[0], 'y': anchor[1]}):
+                self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
+                                                       qa_window=True, smoke_seconds=0))
+            self.ui.hover_locked = True
+            self.ui.root.update()
+            self.assertEqual(self.ui.compact_anchor, anchor)
+            gx, gy = self.ui.glyph_position()
+            x, y = self.ui.window_position
+            self.assertEqual((x+gx, y+gy), (anchor[0]+23, anchor[1]+23))
+            _, caption_y = self.ui.visual_layout()['caption']
+            self.assertGreaterEqual(caption_y-8, 0)
+            self.assertLess(caption_y+10, app.COMPACT_DIMENSIONS[1])
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1200, 800))
+    def test_bottom_edge_text_stays_on_same_side_at_odd_animation_widths(self, area):
+        self.ui.compact_anchor = (600, 732)
+        for width in (224, 225, 226, 229, 230, 311, 312, 380):
+            height = round(68+(width-112)*54/268)
+            self.ui.island_size = (width, height)
+            self.ui.window_position = self.ui.position_for_size(width, height)
+            layout = self.ui.visual_layout()
+            gx, _ = self.ui.glyph_position()
+            self.assertGreater(layout['text_center'], gx)
+            self.assertEqual(layout['mode'], 'side_right')
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1920, 1080))
+    def test_late_monitor_restores_selected_position_without_saving_fallback(self, area):
+        self.ui.quit()
+        selected = (1936, -104)  # Fictitious second-monitor placement.
+        with patch.object(app, 'load_config', return_value={'tray': False, 'x': selected[0], 'y': selected[1]}):
+            self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
+                                                   qa_window=True, smoke_seconds=0, startup=True))
+        self.ui.hover_locked = True
+        self.ui.next_display_check = float('inf')
+        self.assertNotEqual(self.ui.compact_anchor, selected)
+        self.ui.expand(); self.settle()
+        self.ui.collapse(); self.settle()
+        self.ui.save()
+        import json
+        saved = json.loads(app.CONFIG.read_text())
+        self.assertEqual((saved['x'], saved['y']), selected)
+        area.return_value = (1920, -120, 3120, 1800)
+        self.ui.check_display_position(force=True)
+        self.ui.root.update()
+        self.assertEqual(self.ui.compact_anchor, selected)
+        self.assertIsNone(self.ui.fallback_anchor)
+        gx, gy = self.ui.glyph_position()
+        x, y = self.ui.window_position
+        self.assertEqual((x+gx, y+gy), (1959, -81))
+        self.assertEqual((self.ui.root.winfo_x(), self.ui.root.winfo_y()), (x, y))
+
+    @patch.object(app, 'desktop_work_area', return_value=(0, 0, 1920, 1080))
+    def test_dragging_fallback_replaces_old_monitor_preference(self, area):
+        self.ui.quit()
+        with patch.object(app, 'load_config', return_value={'tray': False, 'x': 1936, 'y': -104}):
+            self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
+                                                   qa_window=True, smoke_seconds=0, startup=True))
+        self.ui.hover_locked = True
+        self.ui.next_display_check = float('inf')
+        self.drag_by(-100, 100)
+        selected = self.ui.compact_anchor
+        self.assertIsNone(self.ui.fallback_anchor)
+        self.ui.check_display_position(force=True)
+        import json
+        saved = json.loads(app.CONFIG.read_text())
+        self.assertEqual((saved['x'], saved['y']), selected)
+        self.assertNotEqual(selected, (1936, -104))
+
+    def test_display_recovery_uses_one_snapshot_and_survives_query_failure(self):
+        area = (0, 0, 1200, 800)
+        with patch.object(app, 'desktop_work_area', side_effect=[area, OSError('monitor changing')]) as query:
+            self.ui.check_display_position(force=True)
+            self.assertEqual(query.call_count, 1)
+            anchor = self.ui.compact_anchor
+            self.ui.check_display_position(force=True)
+            self.assertEqual(self.ui.compact_anchor, anchor)
+            self.assertEqual(self.ui.monitor_area, area)
+
+    def test_startup_marker_and_menu_toggle_use_isolated_registration(self):
+        import uuid
+        import winreg
+        key_path = r'Software\GHubIndicatorUITests_' + uuid.uuid4().hex
+        registry = self.registry
+        old = r'D:\missing\GHubIndicator.exe --port 9010'
+        registry.set_enabled(True, old, key_path)
+        try:
+            with patch.object(app.startup, 'refresh_registration', side_effect=lambda command: registry.refresh_registration(command, key_path)), \
+                    patch.object(app.startup, 'is_enabled', side_effect=lambda: registry.is_enabled(key_path)), \
+                    patch.object(app.startup, 'set_enabled', side_effect=lambda enabled, command: registry.set_enabled(enabled, command, key_path)), \
+                    patch.object(app.startup.sys, 'frozen', True, create=True), \
+                    patch.object(app.startup.sys, 'executable', r'C:\My Apps\GHubIndicator.exe'):
+                for automatic in (True, False):
+                    self.ui.quit()
+                    self.ui = app.Indicator(SimpleNamespace(port=9010, db=app.DEFAULT_DB,
+                        qa_window=True, smoke_seconds=0, startup=automatic))
+                    self.ui.hover_locked = True
+                    self.ui.next_display_check = float('inf')
+                    stored = registry.startup_command(key_path)
+                    if automatic:
+                        self.assertEqual(stored, old)
+                    else:
+                        self.assertIn('"C:\\My Apps\\GHubIndicator.exe"', stored)
+                        self.assertIn('--startup', stored)
+                index = next(i for i in range(self.ui.menu.index('end')+1)
+                    if self.ui.menu.type(i) == 'checkbutton' and
+                    self.ui.menu.entrycget(i, 'label') == 'Run at Windows startup')
+                self.assertTrue(self.ui.startup_enabled.get())
+                self.ui.menu.invoke(index)
+                self.assertFalse(registry.is_enabled(key_path))
+                self.ui.menu.invoke(index)
+                self.assertTrue(registry.is_enabled(key_path))
+        finally:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
 
     @patch.object(app, 'desktop_work_area', return_value=(-1080, -200, 0, 1680))
     def test_negative_monitor_drag_keeps_anchor_after_expand_and_collapse(self, area):

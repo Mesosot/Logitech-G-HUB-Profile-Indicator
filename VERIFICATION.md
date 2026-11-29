@@ -1,5 +1,19 @@
 # Verification
 
+## Version 1.0.3 checks
+
+- All **58 automated tests passed**, including startup path repair with custom arguments retained, opt-out preservation, isolated registry enable/disable through the actual menu, marked logon launches without Run writes, monitor-query failures and restoration after a late monitor connection.
+- The installed EXE was upgraded in place to **1.0.3**. Its stale startup registration pointed to a deleted prior installation; a manual launch repaired it to the current installed EXE with correct quoting and `--startup`.
+- The app was closed cleanly, then the exact registered startup command was launched. The new overlay returned to the selected multi-monitor position; the saved position and startup entry remained unchanged.
+- A complete Windows sign-out/reboot was not performed. The registration command and resulting installed UI were tested directly without restarting the user's PC.
+
+## Version 1.0.2 checks
+
+- All **41 automated tests passed**, including G ink size/center through morph frames, label separation from G at 27 edge placements, saved-center restoration at monitor borders, odd-width side-layout stability, dragging during animation and existing reader/startup behavior.
+- The actual per-pixel-alpha Windows overlay kept the G center fixed over **181 native-window frame checks**, including left-edge clamping and a drag during expansion followed by collapse and save.
+- The custom native tray icon was exercised through creation, Explorer restart handling, startup failure and cancellation. Forty create/destroy cycles preserved GDI and USER resource counts.
+- The packaged EXE includes the G icon and correct 1.0.2 Windows version properties; its diagnostic read returned **Desktop: Default** directly from the running G HUB agent with exit code 0.
+
 ## Release 1.0.1 checks
 
 - 29 automated tests cover live-response parsing, read-only catalog access, startup registration in isolated test keys, island timers, caption updates, glass alpha rendering, drag/animation races, edge placement and negative-coordinate monitors.

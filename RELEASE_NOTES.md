@@ -1,24 +1,25 @@
-# Logitech G HUB Profile Indicator 1.0.1
+# Logitech G HUB Profile Indicator 1.0.3
 
-This update brings the animated glass-style indicator, automatic profile previews, startup controls and the drag-position fix together in one public release.
+Fix startup entries that still point to a deleted copy after moving the app. The **Run at Windows startup** checkbox enables or disables automatic sign-in launch. A manual launch repairs an existing enabled entry to the current EXE, while an absent entry remains disabled.
 
 ## Download and run
 
-Download **Logitech-G-HUB-Profile-Indicator-Windows-x64.zip**, extract it, and run **GHubIndicator.exe**. Keep Logitech G HUB running in the background. Python and administrator rights are not required.
+Extract the portable ZIP and run **GHubIndicator.exe**. Keep Logitech G HUB running in the background. Python and administrator rights are not required.
 
 For an upgrade, quit the old indicator first and replace the EXE in its existing folder. The executable name, saved preferences and startup registration remain compatible.
 
-## New since 1.0.0
+## New since the last public release (1.0.1)
 
-- New name: **Logitech G HUB Profile Indicator**.
-- Enable or disable **Start with Windows** from the menu.
-- Compact G circle with a tiny profile name underneath.
-- Smooth liquid-glass-inspired styling, translucent antialiased edges, reflections and soft shadows.
-- Hover or click to expand for **10 seconds**.
-- Profile changes automatically expand for **5 seconds**, then collapse; successive changes restart the preview.
-- Your last dragged position stays fixed through opening and closing, including movement during animation and placement near monitor edges.
-- Support for monitors left of or above the primary display.
-- Existing read-only live detection, tray controls and optional change notifications are preserved.
+- A custom glass **G** icon for the notification area, window previews and executable.
+- The **G** circle keeps its size and screen center while the information panel opens and closes around it, including near monitor edges.
+- Dragging an expanded or partly animated panel preserves that same center on collapse and restart.
+- Repair an existing startup entry after moving the app.
+- Clearly labeled **Run at Windows startup** menu checkbox, with registration checked after changes.
+- Automatic launches use `--startup` and do not rewrite their Run entry.
+- Keep the selected position even if a monitor is temporarily missing at sign-in; restore it when the monitor becomes available.
+- Dragging the temporary overlay saves the new choice.
+
+Hover or click to expand for **10 seconds**. Profile changes automatically expand for **5 seconds**. Right-click the overlay for its menu; double-click the G tray icon to hide/show it.
 
 ## Detection and appearance limits
 
@@ -26,4 +27,8 @@ Reads the effective software profile directly from G HUB's verified private loca
 
 The glass finish is a custom alpha-transparent visual treatment, not Apple's system material or live desktop blur. The executable is unsigned.
 
-Source, tests, setup/build instructions and license notices are available in the repository. SHA-256 checksums are attached to this release. This independent utility is not affiliated with or endorsed by Logitech.
+Source, tests, setup/build instructions and license notices are included in the project. This independent utility is not affiliated with or endorsed by Logitech.
+
+## Validation
+
+58 automated tests passed. The installed Windows app was also launched using the exact registered startup command and restored its saved position. A full Windows sign-out/reboot was not performed.

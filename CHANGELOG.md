@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.3 — 2026-11-29
+
+- Repair an existing enabled startup registration on a manual launch after the app has moved, instead of leaving Windows pointing at a deleted EXE.
+- Label the menu checkbox **Run at Windows startup** and verify its registered state after toggling it.
+- Mark automatic launches with `--startup` and avoid repairing the Run entry while Windows is processing logon.
+- Preserve startup opt-out when no registration exists.
+- Keep the selected position if a monitor is missing or connects late; use a temporary visible position and return to the chosen spot when that monitor becomes available.
+- Preserve a new user-selected position when dragging the temporary overlay.
+
+## 1.0.2 — 2026-11-27
+
+- Replace the generic information icon with a custom glass **G** in the notification area, window previews and executable.
+- Keep the **G** circle and letter at the same screen position and size throughout expansion and collapse.
+- Expand the profile information around that fixed center, adapting the layout near screen edges.
+- Preserve the G center when dragging an expanded or partially animated panel, including a panel clamped at a monitor edge.
+- Keep existing saved positions compatible and add regression checks for glyph rendering, edge dragging and native icon cleanup.
+
 ## 1.0.1 — 2026-11-27
 
 ### Added

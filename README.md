@@ -6,7 +6,7 @@ The interface uses a liquid-glass-inspired dark finish: antialiased translucent 
 
 ## Download
 
-**[Download Logitech G HUB Profile Indicator 1.0.1 for Windows x64](https://github.com/Mesosot/ghub-profile-indicator/releases/download/v1.0.1/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/ghub-profile-indicator/releases/tag/v1.0.1)
+**[Download Logitech G HUB Profile Indicator 1.0.3 for Windows x64](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/download/v1.0.3/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/tag/v1.0.3)
 
 Extract the ZIP and double-click `GHubIndicator.exe`. The portable download includes the app and license notices. No Python installation is required. Source code is available in this repository.
 
@@ -15,13 +15,15 @@ Extract the ZIP and double-click `GHubIndicator.exe`. The portable download incl
 1. Keep Logitech G HUB running in the background. Its main window can be minimized or closed to the tray.
 2. Double-click `GHubIndicator.exe` in the portable download. No Python, administrator rights, or installation is required. This build is unsigned.
 3. The indicator starts as a small rounded **G** circle with the live profile in a tiny caption underneath. Long captions use an ellipsis; hover or click to see the full name. A profile change opens an animated preview for **5 seconds**, then shrinks back. Each new change restarts the five-second preview. Hovering/clicking manually uses **10 seconds**. Timers pause while its menu is open, and a tray-hidden overlay stays hidden. Move the pointer away and back to reopen after automatic collapse, or click the circle.
-4. Drag the circle or expanded overlay to a convenient spot. Its compact position is saved independently of the animation, so opening and closing returns it to the last dragged location. Screens to the left of or above the primary monitor are supported.
+4. Drag the circle or expanded overlay to a convenient spot. The **G center stays fixed** while the information panel opens and closes around it, including near screen edges. The last dragged center is saved, and existing saved positions remain compatible. Screens to the left of or above the primary monitor are supported.
 5. Right-click anywhere on it, or click **⋯** when expanded, for manual expand/collapse, notifications, the optional tray icon, startup, connection details and Quit.
-6. Double-click the tray icon to hide/show the overlay. Notifications are off initially. Windows notification settings can suppress tray notifications. With the tray disabled, changes use a brief floating message instead.
+6. Double-click the glass **G** tray icon to hide/show the overlay. The executable and window previews use the same G artwork. Notifications are off initially. Windows notification settings can suppress tray notifications. With the tray disabled, changes use a brief floating message instead.
 
 The overlay polls once per second. Failed connections retry automatically, with a delay of up to five seconds. It shows **Profile unavailable** when live reads fail, rather than leaving an old profile displayed as current.
 
-To start with Windows, open **⋯ → Start with Windows** and check the option. Uncheck it to stop automatic startup. It starts when your Windows account signs in, requires no administrator rights, and is off until you enable it. Keep the EXE in a permanent folder before enabling startup. If you move it later, turn this option off and on again from the new location. A manually created Startup-folder shortcut is separate; remove any old shortcut to avoid a second launch. Windows Task Manager can also disable startup independently of this checkbox.
+To start with Windows, right-click the G circle (or open **⋯**) and check **Run at Windows startup**. Uncheck it to stop automatic startup. It starts when your Windows account signs in, requires no administrator rights, and is off until you enable it. Keep the EXE in a permanent folder. If you move it, manually launch the new copy once: an existing enabled registration is repaired to its current path. A missing registration stays disabled. Automatic `--startup` launches do not rewrite the startup entry. A manually created Startup-folder shortcut is separate; remove any old shortcut to avoid a second launch. Windows Task Manager can also disable startup independently of this checkbox; enable the app in Windows Startup Apps if you disabled it there.
+
+The last dragged G center is saved as soon as you release it. If its monitor is missing at sign-in, a temporary visible position is used without replacing your saved choice. The indicator returns to that choice when the monitor becomes available. Dragging the temporary overlay selects a new saved location. G HUB can start later; the indicator waits and reconnects automatically. Windows can delay startup apps after sign-in; [Microsoft documents the Run mechanism and its timing limits](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys).
 
 ## What it reads
 
@@ -65,7 +67,7 @@ Build the portable EXE with `build.ps1` or run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name GHubIndicator --version-file version_info.txt app.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name GHubIndicator --icon assets/ghub.ico --version-file version_info.txt app.py
 ```
 
 The result is `dist\GHubIndicator.exe`. A one-file bundle extracts its runtime to a temporary folder on launch. No additional Windows service is installed.

@@ -9,6 +9,30 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 SCALE = 2
 
 
+def island_layout(width, height, circle_center, mode=None):
+    """Place information outside the fixed circle, even when the window is clamped."""
+    gx, gy = circle_center
+    mode = mode or ('below' if gy <= 35 else 'above' if gy >= height-32 else
+                    'side_right' if width-gx >= gx else 'side_left')
+    caption_x = max(56, min(gx, width-56))
+    caption_y = gy-34 if gy+44 > height-1 else gy+34
+    menu = (27 if gx > width-72 else width-27, height-19 if mode == 'above' else 17)
+    left, right = 22, width-22
+    title_y, detail_y = 51, 99
+    if mode == 'above':
+        title_y, detail_y = 10, min(64, gy-35)
+    elif mode.startswith('side_'):
+        if mode == 'side_right':
+            left = gx+34
+        else:
+            right = gx-34
+        title_y, detail_y = 20, 94
+    return {'mode': mode, 'caption': (caption_x, caption_y), 'menu': menu,
+            'text_center': (left+right)/2, 'text_width': max(1, right-left),
+            'title_y': title_y, 'detail_y': detail_y,
+            'max_lines': 3 if mode.startswith('side_') else 2}
+
+
 class GlassRenderer:
     def __init__(self):
         self.fonts = {}
@@ -20,7 +44,8 @@ class GlassRenderer:
             self.fonts[key] = ImageFont.truetype(str(self.font_dir / ('segoeuib.ttf' if bold else 'segoeui.ttf')), size*SCALE)
         return self.fonts[key]
 
-    def render(self, width, height, progress, label, detail, accent=(73, 210, 255)):
+    def render(self, width, height, progress, label, detail, accent=(73, 210, 255),
+               circle_center=None, layout_mode=None):
         p = max(0.0, min(1.0, progress))
         sw, sh = width*SCALE, height*SCALE
         image = Image.new('RGBA', (sw, sh))
@@ -64,36 +89,50 @@ class GlassRenderer:
                 font=self.font(size, bold), fill=(*fill, round(255*max(0,min(1,opacity)))), anchor=anchor)
             image.alpha_composite(overlay)
 
-        compact = (width/2-21, 2, width/2+21, 44)
+        # The G is a persistent object. Only the information surface changes shape;
+        # its window can move inward at screen edges without moving this screen point.
+        gx, gy = circle_center if circle_center is not None else (width//2, 23)
+        layout = island_layout(width, height, (gx, gy), layout_mode)
+        compact = (gx-21, gy-21, gx+21, gy+21)
         full = (4, 4, width-4, height-4)
         morph = tuple(a+(b-a)*p for a,b in zip(compact,full))
-        surface(morph, 21+5*p)
-        surface((1, 49, width-1, min(height-1, 67)), 9, max(0, 1-p*2.2))
-        text(width/2, 23, 'G', 19, accent, True, 'mm', 1-p)
+        surface(morph, 21+5*p, p)
+        surface(compact, 21)
+        caption_x, caption_y = layout['caption']
+        surface((caption_x-55, caption_y-8, caption_x+55, caption_y+10), 9, max(0, 1-p*2.2))
+        glyph_font = self.font(19, True)
+        gl, gt, gr, gb = glyph_font.getbbox('G')
+        ImageDraw.Draw(image).text((gx*SCALE-(gl+gr)/2, gy*SCALE-(gt+gb)/2), 'G',
+            font=glyph_font, fill=(*accent, 255))
         small = label
         font = self.font(8)
-        while small and font.getlength(small) > (width-14)*SCALE:
+        while small and font.getlength(small) > 98*SCALE:
             small = small[:-2]+'…' if not small.endswith('…') else small[:-2]+'…'
-        text(width/2, 57, small, 8, (239, 246, 255), anchor='mm', opacity=max(0,1-p*2.2))
+        text(caption_x, caption_y, small, 8, (239, 246, 255), anchor='mm', opacity=max(0,1-p*2.2))
         opacity = max(0, (p-0.3)/0.7)
         if opacity:
-            text(22, 17, 'G', 12, accent, True, opacity=opacity)
-            text(40, 19, 'HUB  /  LIVE PROFILE', 8, (190, 211, 231), True, opacity=opacity)
-            text(width-29, 17, '···', 15, (220, 234, 248), anchor='mt', opacity=opacity)
+            menu_x, menu_y = layout['menu']
+            text(menu_x, menu_y, '···', 15, (220, 234, 248), anchor='mm', opacity=opacity)
             lines, line = [], ''
             title_font = self.font(17, True)
             for word in label.split():
                 candidate = (line+' '+word).strip()
-                if title_font.getlength(candidate) > (width-44)*SCALE and line:
+                if title_font.getlength(candidate) > layout['text_width']*SCALE and line:
                     lines.append(line); line = word
                 else:
                     line = candidate
             lines.append(line)
-            for index, part in enumerate(lines[:2]):
-                while part and title_font.getlength(part) > (width-44)*SCALE:
+            for index, part in enumerate(lines[:layout['max_lines']]):
+                if index == layout['max_lines']-1 and len(lines) > layout['max_lines']:
+                    part += '…'
+                while len(part) > 1 and title_font.getlength(part) > layout['text_width']*SCALE:
                     part = part[:-2]+'…'
-                text(22, 42+index*22, part, 17, (248, 251, 255), True, opacity=opacity)
-            text(22, height-23, detail, 8, (181, 202, 222), opacity=opacity)
+                text(layout['text_center'], layout['title_y']+index*22, part, 17,
+                     (248, 251, 255), True, anchor='mt', opacity=opacity)
+            while len(detail) > 1 and self.font(8).getlength(detail) > layout['text_width']*SCALE:
+                detail = detail[:-2]+'…'
+            text(layout['text_center'], layout['detail_y'], detail, 8,
+                 (181, 202, 222), anchor='mt', opacity=opacity)
         return image.resize((width,height), Image.Resampling.LANCZOS)
 
 
