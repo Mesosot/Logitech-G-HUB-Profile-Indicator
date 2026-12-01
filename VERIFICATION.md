@@ -1,5 +1,21 @@
 # Verification
 
+## Version 1.0.5 checks
+
+- All **126 automated tests passed**, including larger caption rendering, information/update controls, release comparison, bounded downloads, digest mismatches, unsafe ZIPs, helper validation, backups and rollback.
+- Native Windows integration fixtures with versioned x64 EXEs verified exact-process waiting, an atomic file swap, preserved launch arguments and restoration/relaunch after a failed new-version start. No user application was used as the swap target.
+- A real public v1.0.3 ZIP and checksum download passed GitHub digests, ZIP/EXE SHA-256 and x64 PE checks. It was staged for validation only, not installed. Checking from v1.0.5 correctly offered no downgrade.
+- Native visual inspection verified the larger closed label and information panel showing version, owner Mesosot, the GitHub link and a working manual check reporting up to date.
+
+## Version 1.0.4 checks
+
+- 86 automated tests passed as a full suite; one additional edited-custom-DPI-table regression passed with the other 17 DPI checks. Production source was unchanged after the full suite.
+- The production GET-only reader and native glass overlay matched G HUB's visible G502 X sensitivity page: **7700 DPI**, yellow **#FFFF14**, with persistent mouse sensitivity locked.
+- Verified the inactive `dpi_shift.activeDpi` and the device's default DPI differ from the active sensitivity shown by G HUB. Neither is used as a fallback.
+- A real double-click on the live preview invoked the installed G HUB launcher and revealed its existing window. The G center remained fixed during expansion.
+- A subsequent installed-EXE read picked up **6200 DPI**, cyan **#28FFDC**, while the profile remained **Desktop: Default**, following the earlier 7700/yellow observation. No G HUB settings or DPI writes were performed by the indicator.
+- Custom value/table edits, same-profile updates, DPI Shift, unsupported/multiple/onboard mice, missing color metadata and read failure/recovery were also exercised with deterministic responses.
+
 ## Version 1.0.3 checks
 
 - All **58 automated tests passed**, including startup path repair with custom arguments retained, opt-out preservation, isolated registry enable/disable through the actual menu, marked logon launches without Run writes, monitor-query failures and restoration after a late monitor connection.

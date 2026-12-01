@@ -14,9 +14,14 @@ def island_layout(width, height, circle_center, mode=None):
     gx, gy = circle_center
     mode = mode or ('below' if gy <= 35 else 'above' if gy >= height-32 else
                     'side_right' if width-gx >= gx else 'side_left')
-    caption_x = max(56, min(gx, width-56))
-    caption_y = gy-34 if gy+44 > height-1 else gy+34
-    menu = (27 if gx > width-72 else width-27, height-19 if mode == 'above' else 17)
+    caption_half = min(98, width/2-2)
+    caption_x = max(caption_half+2, min(gx, width-caption_half-2))
+    gap = 39 if height >= 80 else 34
+    caption_y = gy-gap if gy+gap+12 > height and gy-gap >= 14 else gy+gap
+    menu_left = gx > width/2
+    menu = (27 if menu_left else width-27, height-19 if mode == 'above' else 17)
+    info = (menu[0]+28 if menu_left else menu[0]-28, menu[1])
+    update = (menu[0]+84 if menu_left else menu[0]-84, menu[1])
     left, right = 22, width-22
     title_y, detail_y = 51, 99
     if mode == 'above':
@@ -27,7 +32,8 @@ def island_layout(width, height, circle_center, mode=None):
         else:
             right = gx-34
         title_y, detail_y = 20, 94
-    return {'mode': mode, 'caption': (caption_x, caption_y), 'menu': menu,
+    return {'mode': mode, 'caption': (caption_x, caption_y), 'caption_half': caption_half,
+            'menu': menu, 'info': info, 'update': update,
             'text_center': (left+right)/2, 'text_width': max(1, right-left),
             'title_y': title_y, 'detail_y': detail_y,
             'max_lines': 3 if mode.startswith('side_') else 2}
@@ -45,7 +51,8 @@ class GlassRenderer:
         return self.fonts[key]
 
     def render(self, width, height, progress, label, detail, accent=(73, 210, 255),
-               circle_center=None, layout_mode=None):
+               circle_center=None, layout_mode=None, dpi_text='', dpi_color=(239, 246, 255),
+               update_text=''):
         p = max(0.0, min(1.0, progress))
         sw, sh = width*SCALE, height*SCALE
         image = Image.new('RGBA', (sw, sh))
@@ -99,20 +106,43 @@ class GlassRenderer:
         surface(morph, 21+5*p, p)
         surface(compact, 21)
         caption_x, caption_y = layout['caption']
-        surface((caption_x-55, caption_y-8, caption_x+55, caption_y+10), 9, max(0, 1-p*2.2))
+        half = layout['caption_half']
+        surface((caption_x-half, caption_y-12, caption_x+half, caption_y+12), 12, max(0, 1-p*2.2))
         glyph_font = self.font(19, True)
         gl, gt, gr, gb = glyph_font.getbbox('G')
         ImageDraw.Draw(image).text((gx*SCALE-(gl+gr)/2, gy*SCALE-(gt+gb)/2), 'G',
             font=glyph_font, fill=(*accent, 255))
-        small = label
-        font = self.font(8)
-        while small and font.getlength(small) > 98*SCALE:
-            small = small[:-2]+'…' if not small.endswith('…') else small[:-2]+'…'
-        text(caption_x, caption_y, small, 8, (239, 246, 255), anchor='mm', opacity=max(0,1-p*2.2))
+        font = self.font(12, True)
+        def fit(value, available, used_font):
+            if used_font.getlength(value) <= max(0, available)*SCALE:
+                return value
+            while value and used_font.getlength(value+'…') > max(0, available)*SCALE:
+                value = value[:-1]
+            return value+'…' if value else ''
+
+        compact_dpi = dpi_text.removesuffix(' DPI')
+        suffix_width = font.getlength(compact_dpi)/SCALE+8 if compact_dpi else 0
+        small = fit(label, 2*half-16-suffix_width, font)
+        name_width = font.getlength(small)/SCALE
+        total_width = name_width+suffix_width
+        text(caption_x-total_width/2, caption_y, small, 12, (239, 246, 255), True, anchor='lm', opacity=max(0,1-p*2.2))
+        if compact_dpi:
+            text(caption_x+total_width/2, caption_y, compact_dpi, 12, dpi_color, True,
+                 anchor='rm', opacity=max(0,1-p*2.2))
         opacity = max(0, (p-0.3)/0.7)
         if opacity:
             menu_x, menu_y = layout['menu']
             text(menu_x, menu_y, '···', 15, (220, 234, 248), anchor='mm', opacity=opacity)
+            ix, iy = layout['info']
+            rim = ImageDraw.Draw(image)
+            rim.ellipse(box((ix-8, iy-8, ix+8, iy+8)),
+                        outline=(190, 211, 231, round(220*opacity)), width=SCALE)
+            text(ix, iy, 'i', 11, (220, 234, 248), True, anchor='mm', opacity=opacity)
+            if update_text and p > 0.9:
+                ux, uy = layout['update']
+                button_opacity = (p-0.9)/0.1
+                surface((ux-38, uy-11, ux+38, uy+11), 11, button_opacity)
+                text(ux, uy, update_text, 10, (91, 225, 255), True, anchor='mm', opacity=button_opacity)
             lines, line = [], ''
             title_font = self.font(17, True)
             for word in label.split():
@@ -122,13 +152,32 @@ class GlassRenderer:
                 else:
                     line = candidate
             lines.append(line)
-            for index, part in enumerate(lines[:layout['max_lines']]):
+            visible = lines[:layout['max_lines']]
+            if dpi_text and visible:
+                last = visible[-1]
+                if title_font.getlength(last+' · '+dpi_text) > layout['text_width']*SCALE:
+                    if len(visible) < layout['max_lines']:
+                        visible.append('')
+                    else:
+                        available = layout['text_width']-title_font.getlength(' · '+dpi_text)/SCALE
+                        visible[-1] = fit(last, available, title_font)
+            for index, part in enumerate(visible):
                 if index == layout['max_lines']-1 and len(lines) > layout['max_lines']:
                     part += '…'
-                while len(part) > 1 and title_font.getlength(part) > layout['text_width']*SCALE:
-                    part = part[:-2]+'…'
-                text(layout['text_center'], layout['title_y']+index*22, part, 17,
-                     (248, 251, 255), True, anchor='mt', opacity=opacity)
+                suffix = dpi_text if index == len(visible)-1 else ''
+                separator = ' · ' if suffix and part else ''
+                reserve = title_font.getlength(separator+suffix)/SCALE
+                part = fit(part, layout['text_width']-reserve, title_font)
+                if not part:
+                    separator = ''
+                suffix = fit(suffix, layout['text_width'], title_font)
+                total = title_font.getlength(part+separator+suffix)/SCALE
+                x = layout['text_center']-total/2
+                y = layout['title_y']+index*22
+                text(x, y, part+separator, 17, (248, 251, 255), True, opacity=opacity)
+                if suffix:
+                    x += title_font.getlength(part+separator)/SCALE
+                    text(x, y, suffix, 17, dpi_color, True, opacity=opacity)
             while len(detail) > 1 and self.font(8).getlength(detail) > layout['text_width']*SCALE:
                 detail = detail[:-2]+'…'
             text(layout['text_center'], layout['detail_y'], detail, 8,

@@ -1,5 +1,19 @@
 # Detection research — 13 November 2026
 
+## Sensitivity extension — 1 December 2026
+
+Inspection of the installed G HUB UI and live GET-only responses established how its Sensitivity page resolves the active value. This is evidence for this private installation interface, not a public Logitech API contract.
+
+- `/profile/effective` supplies resolved assignments. `/profiles/persistent_features` identifies a locked mouse-settings feature and its slot/card; a whole-profile persistent selection can suppress panel locks.
+- `/cards`, queried with the UI's required empty payload, supplies the assigned legacy `mouseSettings.dpiTable`. The displayed normal value is `activeDpi`; `defaultDpi` is not proof of the current value.
+- `/mouse/<validated-device-id>/dpi_shift` supplies the temporary shift-enabled state. Only while enabled does the UI use the assigned table's `shiftDpi`. The endpoint's inactive `activeDpi` field was stale on the observed mouse and is not used.
+- The legacy UI sorts the reported level table before assigning stage colors. Colors come from the active mouse's `capabilities.dpiIndicatorLed.steps` metadata, rather than a hard-coded list of DPI numbers.
+- The production read matched the visible underlined **7700 DPI** in yellow (**#FFFF14**) for the active G502 X. The number and color are queried again each poll; custom stages are not constants in the application.
+- Onboard mode, multiple active mice and unsupported/advanced sensitivity formats are handled as unavailable rather than guessed. A short shift press may be missed by one-second polling.
+- The installed Electron entry point uses its ordinary single-instance handler to reveal the main window on a second invocation without `--background`. The launcher uses that normal installed executable with no speculative flags or protocol handlers.
+
+All observations and changes were read-only with respect to G HUB settings and devices. No bundled Logitech implementation was copied into the utility.
+
 ## Decision
 
 Use G HUB's **live local-agent response**, not foreground-executable inference or a persisted per-app selection flag. This is an unofficial but locally verified method; it must not be described as a supported public Logitech integration.

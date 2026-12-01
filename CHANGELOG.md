@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.5 — 2026-12-02
+
+- Enlarge the closed profile/DPI caption to 12px bold in a wider pill, preserving the chosen G center.
+- Add an information icon with version, owner **Mesosot**, GitHub link and update controls.
+- Check stable GitHub releases at startup and every six hours, with an automatic-check toggle and a manual check button.
+- Show **Update** only for a newer release and download only after it is pressed. Older releases never replace a newer local build.
+- Verify GitHub digests, ZIP/EXE SHA-256 checksums, archive paths, Windows x64 headers and a newer executable version.
+- Restart through a verified helper copy, preserving preferences/startup and a previous-version backup. Attempt rollback if the new app fails to initialize; retain the backup if a file lock prevents restoration.
+
+## 1.0.4 — 2026-12-01
+
+- Display the sensitivity reported by G HUB beside the profile name, with the device's matching DPI-stage color.
+- Respect locked persistent mouse settings and the temporary DPI Shift state; never substitute a device's factory/default DPI for its reported active value.
+- Keep the profile visible if DPI is unavailable. Hide stale DPI readings on disconnect and show unavailable state for unsupported or ambiguous mouse configurations.
+- Double-click the overlay to open or reveal the installed Logitech G HUB window; add the same action to its menu.
+- Recognize double-clicks across moving overlay child controls without treating a drag as a launch.
+
 ## 1.0.3 — 2026-11-29
 
 - Repair an existing enabled startup registration on a manual launch after the app has moved, instead of leaving Windows pointing at a deleted EXE.

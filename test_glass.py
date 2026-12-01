@@ -1,6 +1,6 @@
 import unittest
 
-from glass import GlassRenderer
+from glass import GlassRenderer, island_layout
 
 
 class GlassTests(unittest.TestCase):
@@ -56,6 +56,42 @@ class GlassTests(unittest.TestCase):
                         circle_center=(gx, gy))
                     circle_ink = (gx-18, gy-18, gx+18, gy+18)
                     self.assertEqual(clear.crop(circle_ink).tobytes(), filled.crop(circle_ink).tobytes())
+
+    def test_dpi_uses_reported_stage_color_in_compact_and_expanded_text(self):
+        for width, height, progress, center in [(112, 68, 0, (56, 23)),
+                (380, 122, 1, (190, 23)), (380, 122, 1, (190, 77)),
+                (380, 122, 1, (357, 99))]:
+            with self.subTest(size=(width, height), center=center):
+                color = (255, 255, 20)
+                image = self.renderer.render(width, height, progress,
+                    'League of Legends: A long profile', 'Live from G HUB',
+                    circle_center=center, dpi_text='7700 DPI', dpi_color=color)
+                self.assertTrue(any(r > 160 and g > 160 and b < 110 and a > 220
+                                    for r,g,b,a in image.getdata()))
+                clear = self.renderer.render(width, height, progress, '', '', circle_center=center)
+                gx, gy = center
+                # Neither the badge nor wrapped name can cover the persistent G.
+                crop = (gx-18, gy-18, gx+18, gy+18)
+                self.assertEqual(image.crop(crop).tobytes(), clear.crop(crop).tobytes())
+
+    def test_larger_closed_caption_has_readable_ink_and_fixed_g(self):
+        image = self.renderer.render(200, 80, 0, 'Desktop: Default', 'Live',
+                                      dpi_text='6200 DPI', dpi_color=(40,255,220))
+        ink = [(x,y) for y in range(50,74) for x in range(15,185)
+               if (lambda p: min(p[:3]) > 220 and p[3] > 240)(image.getpixel((x,y)))]
+        self.assertTrue(ink)
+        self.assertGreaterEqual(max(y for x,y in ink)-min(y for x,y in ink), 8)
+        self.assertGreater(image.getpixel((100,23))[3], 220)
+
+    def test_info_and_update_controls_do_not_cover_the_g_at_screen_edges(self):
+        for gx in (23, 140, 190, 240, 357):
+            for gy in (23,77,99):
+                center = (gx,gy)
+                clear = self.renderer.render(380,122,1,'','',circle_center=center)
+                full = self.renderer.render(380,122,1,'Desktop: Default','Live',
+                    circle_center=center,update_text='Update',dpi_text='6200 DPI',dpi_color=(40,255,220))
+                crop = (gx-18,gy-18,gx+18,gy+18)
+                self.assertEqual(clear.crop(crop).tobytes(),full.crop(crop).tobytes())
 
 
 if __name__ == '__main__':

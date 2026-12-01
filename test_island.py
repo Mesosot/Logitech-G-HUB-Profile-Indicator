@@ -340,10 +340,109 @@ class IslandTests(unittest.TestCase):
         self.assertLess(self.ui.window_position[0], 0)
         self.assertEqual((self.ui.root.winfo_x(), self.ui.root.winfo_y()), self.ui.window_position)
 
-    def send_profile(self, ident, label):
+    def send_profile(self, ident, label, **extra):
         self.ui.emit(('profile', {'id': ident, 'label': label, 'device_count': 1,
-                                 'onboard': []}, time.monotonic()))
+                                 'onboard': [], **extra}, time.monotonic()))
         self.settle(0.13)
+
+    def test_reported_dpi_and_stage_color_update_without_a_profile_change(self):
+        self.send_profile('desktop', 'Desktop: Default',
+            dpi={'value': 7700, 'color': '#FFFF14'}, dpi_status='ok')
+        self.assertEqual(self.ui.dpi_label.cget('text'), '7700 DPI')
+        self.assertEqual(self.ui.compact_dpi.cget('text'), '7700')
+        self.assertEqual(self.ui.dpi_label.cget('fg'), '#FFFF14')
+        self.assertFalse(self.ui.expanded)
+        self.send_profile('desktop', 'Desktop: Default',
+            dpi={'value': 5000, 'color': '#FF6400'}, dpi_status='ok')
+        self.assertEqual(self.ui.compact_dpi.cget('text'), '5000')
+        self.assertEqual(self.ui.compact_dpi.cget('fg'), '#FF6400')
+        self.assertEqual(self.ui.label.cget('text'), 'Desktop: Default')
+        self.assertFalse(self.ui.expanded)
+
+    def test_new_release_shows_update_only_while_open_and_never_downgrades(self):
+        release = SimpleNamespace(version='9.9.9', url=app.REPO_URL+'/releases/tag/v9.9.9')
+        self.ui.update_events.put(('checked', release))
+        self.ui.handle_update_events()
+        self.ui.root.update()
+        self.assertEqual(self.ui.update_button.winfo_manager(), '')
+        self.ui.expand(); self.settle()
+        self.assertEqual(self.ui.update_button.winfo_manager(), 'place')
+        self.assertEqual(self.ui.update_caption(), 'Update')
+        # The release checker reports None for equal/older releases.
+        self.ui.update_events.put(('checked', None))
+        self.ui.handle_update_events()
+        self.ui.root.update()
+        self.assertEqual(self.ui.update_button.winfo_manager(), '')
+        self.assertIn('up to date', self.ui.update_status.get())
+
+    def test_info_panel_has_owner_link_version_and_holds_the_overlay_open(self):
+        self.ui.expand(); self.settle()
+        self.ui.about()
+        self.ui.root.update()
+        frame = self.ui.info_window.winfo_children()[0]
+        labels = [widget for widget in frame.winfo_children() if isinstance(widget, app.tk.Label)]
+        text = '\n'.join(str(widget.cget('text')) for widget in labels)
+        self.assertIn(app.OWNER, text)
+        self.assertIn(app.VERSION, text)
+        link = next(widget for widget in labels if widget.cget('text') == 'GitHub repository ↗')
+        with patch.object(app.webbrowser, 'open') as browse:
+            link.event_generate('<Button-1>')
+            self.ui.root.update()
+            browse.assert_called_once_with(app.REPO_URL)
+        self.ui.collapse()
+        self.assertTrue(self.ui.expanded)
+        self.ui.close_info()
+        self.assertIsNone(self.ui.info_window)
+
+    def test_download_failure_keeps_the_live_overlay_and_allows_retry(self):
+        self.ui.update_release = SimpleNamespace(version='9.9.9', url=app.REPO_URL)
+        self.ui.installing_update = True
+        self.ui.update_events.put(('stage_error', 'Checksum mismatch'))
+        with patch.object(app.update_install, 'begin_install') as install:
+            self.ui.handle_update_events()
+            install.assert_not_called()
+        self.assertFalse(self.ui.installing_update)
+        self.assertIsNotNone(self.ui.update_release)
+        self.assertIn('Checksum mismatch', self.ui.update_status.get())
+        self.send_profile('desktop', 'Desktop: Default',
+            dpi={'value': 5000, 'color': '#FF6400'}, dpi_status='ok')
+        self.assertEqual(self.ui.compact_dpi.cget('text'), '5000')
+        self.assertEqual(self.ui.compact_dpi.cget('fg'), '#FF6400')
+        self.assertEqual(self.ui.label.cget('text'), 'Desktop: Default')
+        self.assertFalse(self.ui.expanded)
+
+    def test_missing_dpi_clears_old_value_while_profile_remains_live(self):
+        self.send_profile('desktop', 'Desktop: Default', dpi={'value': 7700, 'color': '#FFFF14'}, dpi_status='ok')
+        self.send_profile('desktop', 'Desktop: Default', dpi=None, dpi_status='unavailable')
+        self.assertEqual(self.ui.dpi_label.cget('text'), 'DPI —')
+        self.assertEqual(self.ui.label.cget('text'), 'Desktop: Default')
+        self.send_profile('desktop', 'Desktop: Default', dpi=None, dpi_status='no_mouse')
+        self.assertEqual(self.ui.dpi_text, '')
+        self.ui.emit(('error', 'Disconnected', time.monotonic()))
+        self.settle(.13)
+        self.assertEqual(self.ui.compact_dpi.cget('text'), '')
+
+    def test_double_click_across_morphing_children_opens_ghub_once(self):
+        with patch.object(app.launcher, 'open_ghub') as launch:
+            event = SimpleNamespace(x_root=623, y_root=273)
+            self.ui.start_drag(event)
+            self.ui.end_drag(event)
+            anchor = self.ui.compact_anchor
+            self.settle(.28)  # The compact child has disappeared by the second press.
+            self.ui.start_drag(event)
+            self.ui.end_drag(event)
+            launch.assert_called_once_with()
+            self.assertIsNone(self.ui.drag)
+            self.assertEqual(self.ui.compact_anchor, anchor)
+
+    def test_drag_release_does_not_launch_ghub_and_failure_is_explained(self):
+        with patch.object(app.launcher, 'open_ghub') as launch:
+            self.drag_by(90, 40)
+            launch.assert_not_called()
+        with patch.object(app.launcher, 'open_ghub', side_effect=app.launcher.LaunchError('G HUB not installed')), \
+                patch.object(app.messagebox, 'showerror') as error:
+            self.ui.open_ghub()
+            self.assertIn('G HUB not installed', error.call_args.args[1])
 
     def test_caption_updates_and_real_change_opens_then_collapses(self):
         self.send_profile('desktop', 'Desktop: Default')
