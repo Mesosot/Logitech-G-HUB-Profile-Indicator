@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6 — 2026-12-02
+
+- Fix a blank DPI caption after Windows/G HUB startup when the successful DPI Shift response contains only its state-type marker and omits `enabled`.
+- Match the verified G HUB UI behavior for this response: use the resolved mouse card's live `activeDpi` unless Shift is enabled, keeping its matching stage color. Never substitute default DPI.
+- Continue refreshing changed DPI values without a profile change, including recovery when a mouse appears after the indicator starts.
+- Keep malformed or unknown Shift responses unavailable rather than guessing a value; explicit enabled Shift still uses the card's shift DPI.
+
 ## 1.0.5 — 2026-12-02
 
 - Enlarge the closed profile/DPI caption to 12px bold in a wider pill, preserving the chosen G center.

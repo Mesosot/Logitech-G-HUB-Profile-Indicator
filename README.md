@@ -6,7 +6,7 @@ The interface uses a liquid-glass-inspired dark finish: antialiased translucent 
 
 ## Download
 
-**[Download Logitech G HUB Profile Indicator 1.0.5 for Windows x64](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/download/v1.0.5/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/tag/v1.0.5)
+**[Download Logitech G HUB Profile Indicator 1.0.6 for Windows x64](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/download/v1.0.6/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/tag/v1.0.6)
 
 Extract the ZIP and double-click `GHubIndicator.exe`. The portable download includes the app and license notices. No Python installation is required. Source code is available in this repository.
 

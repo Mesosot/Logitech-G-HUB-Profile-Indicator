@@ -122,6 +122,98 @@ class DpiReaderTests(unittest.TestCase):
                           result['dpi']['color']), (400, 1, '#FFFFFF'))
         self.assertTrue(result['dpi']['shift'])
 
+    def test_typed_shift_response_without_enabled_uses_reported_active_dpi(self):
+        self.agent.responses['/mouse/mouse_1/dpi_shift'] = {
+            '@type': 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'}
+        result = self.read()
+        self.assertEqual(result['dpi_status'], 'ok')
+        self.assertEqual((result['dpi']['value'], result['dpi']['color']),
+                         (3200, '#FFFF14'))
+        self.assertNotEqual(result['dpi']['value'], self.table['defaultDpi'])
+        self.assertNotEqual(result['dpi']['value'], self.table['shiftDpi'])
+        self.assertFalse(result['dpi']['shift'])
+        self.assertEqual(self.agent.closed, 0)
+
+    def test_custom_dpi_edits_refresh_with_typed_inactive_shift_state(self):
+        self.agent.responses['/mouse/mouse_1/dpi_shift'] = {
+            '@type': 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'}
+        before = self.read()
+        self.table['levels'] = [9000, 333, 1575, 7125, 12000]
+        self.table['activeDpi'] = 7125
+        after = self.read()
+        self.assertEqual(before['id'], after['id'])
+        self.assertEqual(before['dpi']['value'], 3200)
+        self.assertEqual((after['dpi']['value'], after['dpi']['stage_index'],
+                          after['dpi']['color']), (7125, 3, '#28FFDC'))
+        self.assertFalse(after['dpi']['shift'])
+        self.assertEqual(self.agent.closed, 0)
+
+    def test_typed_shift_state_can_activate_then_return_to_omitted_false(self):
+        state = {'@type': 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'}
+        self.agent.responses['/mouse/mouse_1/dpi_shift'] = state
+        inactive = self.read()
+        state['enabled'] = True
+        shifted = self.read()
+        del state['enabled']
+        restored = self.read()
+        self.assertEqual(inactive['id'], shifted['id'])
+        self.assertEqual(shifted['id'], restored['id'])
+        self.assertEqual([result['dpi']['value'] for result in
+                          (inactive, shifted, restored)], [3200, 400, 3200])
+        self.assertEqual([result['dpi']['shift'] for result in
+                          (inactive, shifted, restored)], [False, True, False])
+        self.assertEqual(restored['dpi']['color'], '#FFFF14')
+        self.assertEqual(self.agent.closed, 0)
+
+    def test_explicit_invalid_shift_enabled_is_not_coerced_to_boolean(self):
+        for enabled in (None, 0, 1, 'false', 'true', [], {}):
+            for typed in (False, True):
+                with self.subTest(enabled=enabled, typed=typed):
+                    self.agent = FakeAgent()
+                    state = {'enabled': enabled}
+                    if typed:
+                        state['@type'] = 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'
+                    self.agent.responses['/mouse/mouse_1/dpi_shift'] = state
+                    result = self.read()
+                    self.assertIsNone(result['dpi'])
+                    self.assertEqual(result['dpi_status'], 'unavailable')
+                    self.assertEqual(result['label'], 'Desktop: Default')
+                    self.assertEqual(self.agent.closed, 1)
+
+    def test_unrecognized_shift_response_without_enabled_stays_unavailable(self):
+        for state in (None, [], {}, {'activeDpi': 3200}, {'@type': None},
+                      {'@type': 1}, {'@type': 'type.googleapis.com/unknown.State'},
+                      {'@type': 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State '}):
+            with self.subTest(state=state):
+                self.agent = FakeAgent()
+                self.agent.responses['/mouse/mouse_1/dpi_shift'] = state
+                result = self.read()
+                self.assertIsNone(result['dpi'])
+                self.assertEqual(result['dpi_status'], 'unavailable')
+                self.assertEqual(result['label'], 'Desktop: Default')
+                self.assertEqual(self.agent.closed, 1)
+
+    def test_late_startup_mouse_recovers_with_current_id_and_typed_shift_state(self):
+        device = self.agent.responses['/devices/list']['deviceInfos'][0]
+        self.agent.responses['/devices/list']['deviceInfos'] = []
+        waiting = self.read()
+        self.assertEqual(waiting['dpi_status'], 'no_mouse')
+        self.assertIsNone(waiting['dpi'])
+        self.agent.requests.clear()
+        device['id'] = 'mouse_after_boot'
+        self.agent.responses['/devices/list']['deviceInfos'] = [device]
+        del self.agent.responses['/mouse/mouse_1/dpi_shift']
+        self.agent.responses['/mouse/mouse_after_boot/dpi_shift'] = {
+            '@type': 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'}
+        ready = self.read()
+        self.assertEqual(waiting['id'], ready['id'])
+        self.assertEqual(ready['dpi_status'], 'ok')
+        self.assertEqual((ready['dpi']['value'], ready['dpi']['color']),
+                         (3200, '#FFFF14'))
+        self.assertIn('/mouse/mouse_after_boot/dpi_shift', self.agent.requests)
+        self.assertNotIn('/mouse/mouse_1/dpi_shift', self.agent.requests)
+        self.assertEqual(self.agent.closed, 0)
+
     def test_unsorted_levels_follow_installed_ui_sorted_color_order(self):
         self.table['levels'] = [6400, 400, 3200, 800, 1600]
         result = self.read()

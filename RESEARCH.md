@@ -1,5 +1,13 @@
 # Detection research — 13 November 2026
 
+## Startup DPI correction — 2 December 2026
+
+A live read after Windows startup reproduced a valid profile and mouse card while `/mouse/<validated-device-id>/dpi_shift` returned SUCCESS with only `@type: type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State`. Version 1.0.5 incorrectly required an explicit Boolean `enabled` and discarded the otherwise valid DPI on every poll.
+
+The installed G HUB UI passes that payload unchanged into its device state. Its legacy sensitivity view overrides the card's `activeDpi` with `shiftDpi` only when `dpiShift.enabled` is truthy; its sensitivity panel uses the same branch. An absent field in this observed typed response therefore leaves the normal active card value selected. This was verified against `app.min.js` SHA-256 `09793bb223ceaa8a33a3fa6bdeceac1d1f007b2ddd7b0e1f838aef60a41c737c`, not inferred from an undocumented API description.
+
+Version 1.0.6 accepts an omitted `enabled` only on that known typed response, mirroring the UI's inactive-Shift behavior. Explicit non-Boolean values and unrecognized missing-field responses remain unavailable. The reader still queries live state each poll and never uses factory/default DPI as a fallback. This does not establish a general protocol serialization guarantee.
+
 ## Sensitivity extension — 1 December 2026
 
 Inspection of the installed G HUB UI and live GET-only responses established how its Sensitivity page resolves the active value. This is evidence for this private installation interface, not a public Logitech API contract.

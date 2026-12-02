@@ -14,6 +14,7 @@ ALLOWED = frozenset(('/profile/active', '/profile/effective', '/devices/list',
                      '/profiles/persistent_features', '/cards'))
 MOUSE_ID = re.compile(r'[A-Za-z0-9_-]{1,128}\Z')
 MOUSE_DPI_PATH = re.compile(r'/mouse/[A-Za-z0-9_-]{1,128}/dpi_shift\Z')
+DPI_SHIFT_STATE_TYPE = 'type.googleapis.com/logi.protocol.mouse.Dpi.Shift.State'
 DEFAULT_DB = Path(os.environ.get('LOCALAPPDATA', '.')) / 'LGHUB' / 'settings.db'
 
 
@@ -189,15 +190,23 @@ def read_dpi(agent, effective, devices):
         raise ReadError('G HUB did not report a valid DPI stage table')
     levels = sorted(_dpi_number(value) for value in levels)
     shift = agent.get(f'/mouse/{device_id}/dpi_shift')
-    if not isinstance(shift, dict) or type(shift.get('enabled')) is not bool:
+    if not isinstance(shift, dict):
         raise ReadError('G HUB did not report the DPI Shift state')
-    value = _dpi_number(table.get('shiftDpi' if shift['enabled'] else 'activeDpi'))
+    # After startup G HUB can return only the Shift.State type marker. Its UI
+    # keeps the card's activeDpi unless enabled is true; mirror that verified
+    # behavior only for this known response type, not an arbitrary empty reply.
+    enabled = shift.get('enabled')
+    if 'enabled' not in shift and shift.get('@type') == DPI_SHIFT_STATE_TYPE:
+        enabled = False
+    if type(enabled) is not bool:
+        raise ReadError('G HUB did not report the DPI Shift state')
+    value = _dpi_number(table.get('shiftDpi' if enabled else 'activeDpi'))
     indices = [index+1 for index, level in enumerate(levels) if level == value]
     index = indices[0] if len(indices) == 1 else None
     name = device.get('displayName')
     dpi = {'value': value, 'color': _dpi_color(device, index) if index else None,
            'device_name': name if isinstance(name, str) and name else 'Mouse',
-           'stage_index': index, 'locked': locked, 'shift': shift['enabled'],
+           'stage_index': index, 'locked': locked, 'shift': enabled,
            'stages': [{'value': level, 'stage_index': i+1, 'color': _dpi_color(device, i+1)}
                       for i, level in enumerate(levels)]}
     return dpi, 'ok', ''

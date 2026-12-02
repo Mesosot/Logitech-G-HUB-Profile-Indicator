@@ -1,5 +1,15 @@
 # Verification
 
+## Version 1.0.6 checks
+
+- All **132 automated tests passed**, including six new regressions for the typed Shift response with no `enabled`, custom DPI edits without a profile change, Shift activation/release, invalid explicit flags, unknown responses and a mouse becoming available after startup.
+- Reproduced the reported failure in the existing post-boot G HUB session: profile/card reads succeeded, but DPI Shift returned only the known state-type marker. Version 1.0.5 rejected it on every poll.
+- Verified the installed G HUB UI's handling of the same response. The corrected live reader reported **3000 DPI**, cyan **#28FFDC**, from the active G502 X card while the profile remained **Desktop: Default**.
+- A continuous GET-only check then captured **2300/orange → 500/white → 2300/orange → 7700/yellow → 8850/magenta → 7700/yellow**, with the profile unchanged. No DPI or G HUB settings were written by the reader.
+- The packaged v1.0.6 Windows executable independently read **7700 DPI**, yellow **#FFFF14**, through its non-UI diagnostic mode. No installed overlay was replaced or restarted.
+- Validation uses separate build/staging folders. The user's installed v1.0.5 executable is left unchanged so its in-app Update control can perform the upgrade.
+- A new Windows reboot was not performed during these checks; the observed post-boot response and startup/late-device recovery fixtures cover this correction.
+
 ## Version 1.0.5 checks
 
 - All **126 automated tests passed**, including larger caption rendering, information/update controls, release comparison, bounded downloads, digest mismatches, unsafe ZIPs, helper validation, backups and rollback.
