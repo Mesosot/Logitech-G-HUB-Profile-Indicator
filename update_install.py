@@ -164,7 +164,16 @@ def _write_json(path, value):
             json.dump(value, stream, ensure_ascii=False)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        deadline = time.monotonic()+1
+        while True:
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                # A reader or scanner may briefly deny replacement on Windows.
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.025)
     finally:
         try:
             temp.unlink()
@@ -185,8 +194,11 @@ def _launch(executable, args):
     info = subprocess.STARTUPINFO()
     info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     info.wShowWindow = 0
+    # This process must outlive the current onefile runtime. Use PyInstaller's
+    # public restart switch so it owns a fresh extraction directory.
+    environment = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
     return subprocess.Popen([str(executable), *args], cwd=str(Path(executable).parent),
-                            shell=False, close_fds=True, startupinfo=info)
+                            shell=False, close_fds=True, startupinfo=info, env=environment)
 
 
 def _record(plan, status, message, **extra):
@@ -353,13 +365,20 @@ def read_job_result(started_path):
     if path.name != 'started.json':
         raise InstallError('The update acknowledgement path is invalid.')
     plan = _load_plan(path.parent/'manifest.json', require_helper=False)
-    try:
-        value = _json(plan.result_path)
-    except (OSError, ValueError):
-        return None
-    if (value.get('schema') == 1 and value.get('token') == plan.token and
-            value.get('status') in FINAL_STATES):
-        return value
+    return _job_result(plan)
+
+
+def _job_result(plan):
+    # Older helpers can miss one of their two atomic status writes when Windows
+    # briefly locks a file. Accept either final record only for this exact job.
+    for path in (plan.result_path, UPDATE_ROOT/'last-result.json'):
+        try:
+            value = _json(path)
+        except (OSError, ValueError, InstallError):
+            continue
+        if (value.get('schema') == 1 and value.get('token') == plan.token and
+                value.get('status') in FINAL_STATES):
+            return value
     return None
 
 

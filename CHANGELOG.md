@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.7 — 2026-12-04
+
+- Remove the Update button's browser/manual-download fallback. Every update click now downloads and verifies the release inside the app.
+- For a Python source run, install and launch the verified Windows app in `%LOCALAPPDATA%\GHubIndicator\app` without replacing Python or editing source files. Existing Windows app installs continue to update in their current folder.
+- Wait for installer readiness before closing the current app, then confirm that the updated app initialized. Keep the current app open when download/installer preparation fails, and preserve retries.
+- Retry brief Windows status-file sharing locks, and read either matching final result from older helpers so a successful restart does not leave the old pending status displayed.
+- Start helpers and restarted apps with PyInstaller's supported fresh-runtime setting so they can outlive the old one-file process.
+- Relaunch a recovered Python source app using its own DLL/Tcl/Tk runtime paths, preserving unrelated environment settings.
+- Preserve preferences, position and launch options. Migrate a matching enabled source startup entry only after successful launch, preserving startup opt-out and intervening user changes.
+- Add real packaged download/install/restart checks and regression coverage for source migration, helper failure, rollback and startup registration.
+
 ## 1.0.6 — 2026-12-02
 
 - Fix a blank DPI caption after Windows/G HUB startup when the successful DPI Shift response contains only its state-type marker and omits `enabled`.

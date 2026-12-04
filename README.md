@@ -6,7 +6,7 @@ The interface uses a liquid-glass-inspired dark finish: antialiased translucent 
 
 ## Download
 
-**[Download Logitech G HUB Profile Indicator 1.0.6 for Windows x64](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/download/v1.0.6/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/tag/v1.0.6)
+**[Download Logitech G HUB Profile Indicator 1.0.7 for Windows x64](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/download/v1.0.7/Logitech-G-HUB-Profile-Indicator-Windows-x64.zip)** · [Changelog](CHANGELOG.md) · [Release notes](https://github.com/Mesosot/Logitech-G-HUB-Profile-Indicator/releases/tag/v1.0.7)
 
 Extract the ZIP and double-click `GHubIndicator.exe`. The portable download includes the app and license notices. No Python installation is required. Source code is available in this repository.
 
@@ -33,7 +33,9 @@ Automatic checks contact this project's public GitHub Releases API at startup an
 
 When a newer stable release exists, **Update** appears on the expanded overlay and becomes enabled in the information panel. Pressing it downloads and verifies the ZIP/checksums and stages only the expected Windows x64 EXE. A helper copy waits for the current instance to close, keeps a backup, replaces the same EXE and restarts it with the current port/database options. Saved placement, preferences and startup registration remain compatible.
 
-If the new app fails to initialize, the helper attempts to restore/relaunch the backup. It never forcibly kills processes. If another process keeps the file locked, the backup is retained and the failure is reported. The app is unsigned; updates trust the owner's GitHub releases. Release assets must include `Logitech-G-HUB-Profile-Indicator-Windows-x64.zip`, `Logitech-G-HUB-Profile-Indicator-SHA256SUMS.txt`, GitHub SHA-256 asset digests and a newer Windows EXE version resource. Source runs open GitHub for manual updating.
+If the new app fails to initialize, the helper attempts to restore/relaunch the backup. It never forcibly kills processes. If another process keeps the file locked, the backup is retained and the failure is reported. The app is unsigned; updates trust the owner's GitHub releases. Release assets must include `Logitech-G-HUB-Profile-Indicator-Windows-x64.zip`, `Logitech-G-HUB-Profile-Indicator-SHA256SUMS.txt`, GitHub SHA-256 asset digests and a newer Windows EXE version resource.
+
+Starting with 1.0.7, pressing **Update** in a source run also completes inside the app: the verified Windows executable is installed under `%LOCALAPPDATA%\GHubIndicator\app\GHubIndicator.exe` and launched automatically. Python and source files stay intact; the same saved preferences and position are used. A matching enabled Python startup registration moves to the new EXE only after it starts successfully. An absent, unrelated or changed startup entry is preserved. Failed startup attempts recover the previous managed EXE when present and attempt to relaunch the source app. Linked/junction source or managed-app paths are rejected.
 
 ## What it reads
 

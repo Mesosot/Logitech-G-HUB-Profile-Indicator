@@ -281,10 +281,59 @@ class InstallTests(unittest.TestCase):
         wrong = install._json(plan.result_path)
         wrong['token'] = '0'*32
         install._write_json(plan.result_path, wrong)
+        install._write_json(install.UPDATE_ROOT/'last-result.json', wrong)
         self.assertIsNone(install.read_job_result(plan.started_path))
+
+    def test_restart_uses_matching_final_record_when_legacy_helper_left_job_status_pending(self):
+        plan = self.plan()
+        install._record(plan, 'success', 'Installed and restarted')
+        install._write_json(plan.result_path, {'schema': 1, 'token': plan.token, 'status': 'waiting'})
+        self.assertEqual(install.read_job_result(plan.started_path)['status'], 'success')
+        wrong = install._json(install.UPDATE_ROOT/'last-result.json')
+        wrong['token'] = '0'*32
+        install._write_json(install.UPDATE_ROOT/'last-result.json', wrong)
+        self.assertIsNone(install.read_job_result(plan.started_path))
+
+    def test_atomic_status_write_recovers_from_temporary_windows_sharing_lock(self):
+        path = self.root/'status.json'
+        path.write_text('{"status":"waiting"}')
+        actual_replace = os.replace
+        attempts = []
+        def replace(source, destination):
+            attempts.append(destination)
+            if len(attempts) < 3:
+                raise PermissionError('temporary sharing lock')
+            actual_replace(source, destination)
+        with patch.object(install.os, 'replace', side_effect=replace), patch.object(install.time, 'sleep'):
+            install._write_json(path, {'status': 'success'})
+        self.assertEqual(install._json(path), {'status': 'success'})
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(list(self.root.glob('status.json.tmp-*')), [])
+
+    def test_permanent_status_file_lock_is_bounded_and_preserves_previous_record(self):
+        path = self.root/'status.json'
+        path.write_text('{"status":"waiting"}')
+        with patch.object(install.os, 'replace', side_effect=PermissionError('locked')), \
+                patch.object(install.time, 'monotonic', side_effect=[0, 2]):
+            with self.assertRaises(PermissionError):
+                install._write_json(path, {'status': 'success'})
+        self.assertEqual(install._json(path), {'status': 'waiting'})
+        self.assertEqual(list(self.root.glob('status.json.tmp-*')), [])
 
 
 class WindowsProcessTests(unittest.TestCase):
+    def test_independent_restart_gets_fresh_runtime_without_changing_parent_environment(self):
+        environment_before = dict(os.environ)
+        with patch.object(install.subprocess, 'Popen') as launch:
+            install._launch(Path(sys.executable), ['--startup'])
+        child_environment = launch.call_args.kwargs['env']
+        self.assertEqual(child_environment['PYINSTALLER_RESET_ENVIRONMENT'], '1')
+        self.assertEqual(dict(os.environ), environment_before)
+        self.assertEqual({key: value for key, value in child_environment.items()
+                          if key != 'PYINSTALLER_RESET_ENVIRONMENT'},
+                         {key: value for key, value in environment_before.items()
+                          if key != 'PYINSTALLER_RESET_ENVIRONMENT'})
+
     def test_native_process_identity_collects_and_waits_current_process_without_killing(self):
         manager = install.WindowsProcesses()
         handles = manager.collect(Path(sys.executable), required_pid=os.getpid())

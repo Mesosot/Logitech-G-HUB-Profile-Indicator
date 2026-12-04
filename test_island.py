@@ -411,6 +411,125 @@ class IslandTests(unittest.TestCase):
         self.assertEqual(self.ui.label.cget('text'), 'Desktop: Default')
         self.assertFalse(self.ui.expanded)
 
+    def test_update_click_downloads_installs_and_waits_for_helper_in_both_launch_modes(self):
+        release = SimpleNamespace(version='9.9.9', url=app.REPO_URL+'/releases/tag/v9.9.9')
+        staged = SimpleNamespace(exe_path=Path(self.folder.name)/'staged.exe', exe_sha256='a'*64)
+        self.ui.args.port = 9011
+        self.ui.args.db = Path(self.folder.name)/'Custom Data'/'settings.db'
+        for frozen in (True, False):
+            with self.subTest(frozen=frozen), \
+                    patch.object(app.sys, 'frozen', frozen, create=True), \
+                    patch.object(app.updates, 'stage_update', return_value=staged) as download, \
+                    patch.object(app.update_install, 'begin_install', return_value=object()) as install, \
+                    patch.object(app.update_bootstrap, 'begin_install', return_value=object()) as bootstrap, \
+                    patch.object(app.webbrowser, 'open') as browser, \
+                    patch.object(self.ui, 'quit') as quit_ui:
+                self.ui.update_release = release
+                self.ui.installing_update = False
+                app.threading.Thread.reset_mock()
+                self.ui.install_update()
+                self.ui.install_update()  # Repeated clicks cannot create a second download.
+                app.threading.Thread.assert_called_once()
+                self.assertTrue(self.ui.installing_update)
+                self.assertIn('Downloading', self.ui.update_status.get())
+                browser.assert_not_called()
+                quit_ui.assert_not_called()
+                app.threading.Thread.call_args.kwargs['target']()
+                download.assert_called_once_with(release, cancel_event=self.ui.stop)
+                self.assertFalse(self.ui.handle_update_events())
+                self.assertIn('Installing', self.ui.update_status.get())
+                quit_ui.assert_not_called()
+                app.threading.Thread.call_args.kwargs['target']()
+                # Preparing the helper is still on a worker; the UI closes only on its ACK.
+                quit_ui.assert_not_called()
+                if frozen:
+                    install.assert_called_once_with(staged.exe_path, staged.exe_sha256,
+                        port=9011, db=self.ui.args.db)
+                    bootstrap.assert_not_called()
+                else:
+                    bootstrap.assert_called_once_with(staged.exe_path, staged.exe_sha256,
+                        source_script=Path(app.__file__).resolve(), current_version=app.VERSION,
+                        port=9011, db=self.ui.args.db)
+                    install.assert_not_called()
+                self.assertTrue(self.ui.handle_update_events())
+                quit_ui.assert_called_once_with()
+                browser.assert_not_called()
+
+    def test_update_download_worker_failure_keeps_app_open_and_retries_from_button(self):
+        self.ui.update_release = SimpleNamespace(version='9.9.9', url=app.REPO_URL)
+        with patch.object(app.updates, 'stage_update', side_effect=ValueError('Checksum mismatch')) as stage, \
+                patch.object(self.ui, 'quit') as quit_ui, \
+                patch.object(app.webbrowser, 'open') as browser:
+            self.ui.install_update()
+            app.threading.Thread.call_args.kwargs['target']()
+            self.assertFalse(self.ui.handle_update_events())
+            self.assertFalse(self.ui.installing_update)
+            self.assertIn('Checksum mismatch', self.ui.update_status.get())
+            self.ui.install_update()
+            app.threading.Thread.call_args.kwargs['target']()
+            self.ui.handle_update_events()
+            self.assertEqual(stage.call_count, 2)
+            quit_ui.assert_not_called()
+            browser.assert_not_called()
+        self.send_profile('desktop', 'Desktop: Default',
+            dpi={'value': 5000, 'color': '#FF6400'}, dpi_status='ok')
+        self.assertEqual(self.ui.compact_dpi.cget('text'), '5000')
+
+    def test_update_helper_failure_keeps_profile_and_allows_retry_in_both_launch_modes(self):
+        staged = SimpleNamespace(exe_path=Path(self.folder.name)/'staged.exe', exe_sha256='a'*64)
+        self.send_profile('desktop', 'Desktop: Default',
+            dpi={'value': 7700, 'color': '#FFFF14'}, dpi_status='ok')
+        for frozen in (True, False):
+            installer = app.update_install if frozen else app.update_bootstrap
+            with self.subTest(frozen=frozen), \
+                    patch.object(app.sys, 'frozen', frozen, create=True), \
+                    patch.object(installer, 'begin_install', side_effect=RuntimeError('Helper could not start')), \
+                    patch.object(app.updates, 'stage_update') as download, \
+                    patch.object(app.messagebox, 'showerror') as error, \
+                    patch.object(self.ui, 'quit') as quit_ui:
+                self.ui.update_release = SimpleNamespace(version='9.9.9', url=app.REPO_URL)
+                self.ui.installing_update = True
+                self.ui.update_events.put(('staged', staged))
+                self.ui.handle_update_events()
+                app.threading.Thread.call_args.kwargs['target']()
+                self.assertFalse(self.ui.handle_update_events())
+                self.assertFalse(self.ui.installing_update)
+                self.assertIn('Helper could not start', self.ui.update_status.get())
+                error.assert_called_once()
+                quit_ui.assert_not_called()
+                self.assertEqual(self.ui.label.cget('text'), 'Desktop: Default')
+                self.assertEqual(self.ui.compact_dpi.cget('text'), '7700')
+                app.threading.Thread.reset_mock()
+                self.ui.install_update()
+                app.threading.Thread.assert_called_once()
+                download.assert_not_called()  # The retried download is queued on its worker.
+                self.ui.installing_update = False
+
+    def test_update_startup_acknowledgement_uses_matching_installer(self):
+        marker = Path(self.folder.name)/'started.json'
+        for bootstrap_mode in (False, True):
+            installer = app.update_bootstrap if bootstrap_mode else app.update_install
+            other = app.update_install if bootstrap_mode else app.update_bootstrap
+            with self.subTest(bootstrap=bootstrap_mode), \
+                    patch.object(installer, 'mark_started') as acknowledge, \
+                    patch.object(installer, 'read_job_result', return_value={
+                        'status': 'success', 'message': 'Installed and restarted'}) as read_result, \
+                    patch.object(other, 'mark_started') as wrong_installer:
+                self.ui.acknowledge_update(marker, bootstrap=bootstrap_mode)
+                acknowledge.assert_called_once_with(marker)
+                read_result.assert_called_once_with(marker)
+                wrong_installer.assert_not_called()
+                self.assertEqual(self.ui.update_status.get(), 'Installed and restarted')
+
+    def test_update_startup_acknowledgement_failure_reports_error_without_claiming_success(self):
+        marker = Path(self.folder.name)/'started.json'
+        with patch.object(app.update_bootstrap, 'mark_started', side_effect=RuntimeError('Hash changed')), \
+                patch.object(app.update_bootstrap, 'read_job_result') as read_result:
+            self.ui.acknowledge_update(marker, bootstrap=True)
+            read_result.assert_not_called()
+            self.assertIn('Hash changed', self.ui.update_status.get())
+            self.assertIn('could not be verified', self.ui.update_status.get())
+
     def test_missing_dpi_clears_old_value_while_profile_remains_live(self):
         self.send_profile('desktop', 'Desktop: Default', dpi={'value': 7700, 'color': '#FFFF14'}, dpi_status='ok')
         self.send_profile('desktop', 'Desktop: Default', dpi=None, dpi_status='unavailable')

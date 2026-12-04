@@ -21,6 +21,7 @@ import startup
 import launcher
 import updates
 import update_install
+import update_bootstrap
 
 HOME = Path(os.environ.get('LOCALAPPDATA', '.')) / 'GHubIndicator'
 CONFIG = HOME / 'config.json'
@@ -368,15 +369,16 @@ class Indicator:
             self.update_status.set(result.get('message', 'The update did not complete. Check GitHub and try again.'))
             self.about()
 
-    def acknowledge_update(self, path):
+    def acknowledge_update(self, path, bootstrap=False):
+        installer = update_bootstrap if bootstrap else update_install
         try:
-            update_install.mark_started(path)
+            installer.mark_started(path)
         except Exception as exc:
             self.update_status.set('Update startup could not be verified. '+str(exc)[:160])
             return
         def result(attempt=0):
             try:
-                record = update_install.read_job_result(path)
+                record = installer.read_job_result(path)
             except (OSError, ValueError, update_install.InstallError):
                 record = None
             if record:
@@ -400,10 +402,6 @@ class Indicator:
 
     def install_update(self, event=None):
         if self.update_release is None or self.installing_update or self.checking_updates:
-            return 'break'
-        if not getattr(sys, 'frozen', False):
-            webbrowser.open(self.update_release.url)
-            self.update_status.set('Download opened on GitHub. Source runs are updated manually.')
             return 'break'
         self.installing_update = True
         self.update_status.set('Downloading and verifying the update…')
@@ -443,8 +441,13 @@ class Indicator:
                 def prepare(staged=value):
                     try:
                         db = self.args.db if self.args.db != DEFAULT_DB else None
-                        job = update_install.begin_install(staged.exe_path, staged.exe_sha256,
-                                                           port=self.args.port, db=db)
+                        if getattr(sys, 'frozen', False):
+                            job = update_install.begin_install(staged.exe_path, staged.exe_sha256,
+                                                               port=self.args.port, db=db)
+                        else:
+                            job = update_bootstrap.begin_install(staged.exe_path, staged.exe_sha256,
+                                source_script=Path(__file__).resolve(), current_version=VERSION,
+                                port=self.args.port, db=db)
                         self.update_events.put(('installer_ready', job))
                     except Exception as exc:
                         self.update_events.put(('install_error', str(exc)))
@@ -1028,9 +1031,13 @@ def main():
     parser.add_argument('--startup', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--apply-update', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--update-ready', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--bootstrap-update', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--bootstrap-ready', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.apply_update:
         raise SystemExit(update_install.apply_update(args.apply_update))
+    if args.bootstrap_update:
+        raise SystemExit(update_bootstrap.apply_update(args.bootstrap_update))
     if not 1 <= args.port <= 65535:
         parser.error('Port must be between 1 and 65535')
     if args.diagnose:
@@ -1063,6 +1070,8 @@ def main():
         ui = Indicator(args)
         if args.update_ready:
             ui.root.after(250, lambda: ui.acknowledge_update(args.update_ready))
+        elif args.bootstrap_ready:
+            ui.root.after(250, lambda: ui.acknowledge_update(args.bootstrap_ready, bootstrap=True))
         elif not args.qa_window:
             ui.root.after(1200, ui.previous_update_result)
         ui.root.mainloop()

@@ -1,5 +1,17 @@
 # Verification
 
+## Version 1.0.7 checks
+
+- All **167 automated tests passed**, including download/installer failure and retry, helper readiness before closing, fresh-runtime restarts, source migration, target/path/checksum validation, recovery and startup opt-out/migration.
+- `python qa/verify_packaged_update.py` built isolated x64 one-file fixtures and completed both download → verify → install → new initialized overlay → successful startup acknowledgement flows. The old Windows fixture used the released v1.0.6 source; the new fixture used v1.0.7. The source fixture used a real Python process with the new source updater.
+- The fixture substituted only release transport/device responses and startup registration access. Real ZIP/checksum/version validation, UI update handlers, native process handles, helper EXEs, atomic replacement, backups, separate extraction directories and restarted Windows UI initialization were exercised. These were disposable test copies, not an update of the user's installed app.
+- Both restarted apps reported v1.0.7, a different process, the same saved center, preferences and custom port/database arguments, with no browser opening. The source interpreter and source files remained intact.
+- A frozen helper also launched a disposable Python/Tk app through the source-recovery launcher. That app initialized Tk and continued after the helper exited, with bundle-specific Tcl/Tk paths removed. Unit checks verify restoration of the helper's DLL directory and preservation of unrelated environment settings on failed launches.
+- A packaged baseline test reproduced successful replacement/restart with an older helper leaving its per-job status at `waiting` while its second result file recorded success. The new reader accepts either final record only when its token matches this exact job; new writers retry brief Windows sharing locks. Regressions also cover a permanent lock and exclusion of another job's result.
+- The production v1.0.7 EXE's read-only diagnostic independently reported **Desktop: Default / 7700 DPI**. The user's installed v1.0.6 EXE was not replaced or restarted during validation.
+- Runtime restart handling follows [PyInstaller's documented independent-process restart setting](https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html#using-sys-executable-to-spawn-subprocesses-that-outlive-the-application-process-implementing-application-restart).
+- The earlier v1.0.5 screenshot's source-mode classification was not reproduced in an ordinary frozen runtime. This release removes that manual-browser branch and supplies automatic installation for source runs as well; it does not claim that an unexplained runtime flag change was proved.
+
 ## Version 1.0.6 checks
 
 - All **132 automated tests passed**, including six new regressions for the typed Shift response with no `enabled`, custom DPI edits without a profile change, Shift activation/release, invalid explicit flags, unknown responses and a mouse becoming available after startup.

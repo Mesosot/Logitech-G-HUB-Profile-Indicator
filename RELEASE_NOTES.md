@@ -1,23 +1,29 @@
-# Logitech G HUB Profile Indicator 1.0.6
+# Logitech G HUB Profile Indicator 1.0.7
 
-Fix DPI remaining blank after Windows/G HUB startup, even while the profile name continues to work.
+One-click updates now download, verify, install and restart inside the app.
 
-## Fixed
+## Changes
 
-- Recognize G HUB's successful typed DPI Shift response when it omits `enabled`. The installed G HUB interface treats this as inactive Shift; the indicator now matches that behavior.
-- Display the resolved mouse card's live `activeDpi` and matching stage color, refreshing when the number changes without a profile change. Factory/default DPI is never used as a fallback.
-- Preserve enabled DPI Shift handling and reject malformed or unrecognized responses. Recover when G HUB or the mouse becomes available after the indicator starts.
+- Remove the browser/manual-download fallback from the Update button.
+- Update a Windows EXE in its current folder. A Python source run instead installs the verified Windows app into `%LOCALAPPDATA%\GHubIndicator\app` and starts it automatically, preserving Python/source files.
+- Close the current app only after the installer is ready. Download/preparation failures keep it open and allow retry.
+- Recover final update status from older helpers when a Windows file lock prevented one status record from being replaced; retry brief sharing locks in new helpers.
+- Give helpers and restarted apps a fresh PyInstaller runtime so they can run after the old app closes.
+- Preserve position, preferences and launch options. Move a matching enabled source startup registration only after a healthy launch; keep startup opt-out and later user changes.
+- Keep backup/recovery behavior and all download/checksum/archive/version checks.
 
-## Update from 1.0.5
+## Upgrade
 
-Open the indicator, click **ⓘ**, then **Check for updates**. When **1.0.6** appears, press **Update**. The app verifies the download, keeps a backup and restarts, preserving your selected position, preferences and startup option.
+In your installed Windows app, open **ⓘ → Check for updates → Update**. It should offer **1.0.7**, download and verify the files, close the old app and start the new version automatically.
 
-For a manual installation, extract **Logitech-G-HUB-Profile-Indicator-Windows-x64.zip** and run **GHubIndicator.exe** with G HUB running. Python and administrator rights are not required.
+Older source copies that still contain the manual-download fallback need this release once before they can use the new source-to-Windows flow.
+
+For a fresh manual installation, extract **Logitech-G-HUB-Profile-Indicator-Windows-x64.zip** and run **GHubIndicator.exe**. Keep Logitech G HUB running. Python and administrator rights are not required.
 
 ## Limitations
 
-Profile/DPI reads remain read-only. The G HUB local interface is private and unofficial. Onboard hardware, multiple active mice and unsupported sensitivity formats remain unverified. A one-second poll can miss a short DPI Shift press. The executable is unsigned; file locks can prevent replacement or rollback, in which case the backup is retained and the failure reported.
+The app remains unsigned, so Windows SmartScreen may warn about an unknown publisher. This release does not change Windows security settings. File locks or an unresponsive process can prevent replacement/recovery; the app reports the failure and retains available backups. G HUB detection remains read-only and uses a private, unofficial local interface.
 
 ## Verification
 
-**132 tests passed**, including six new regressions for startup responses, late mouse detection, live edits, Shift activation/release and malformed data. The corrected read-only reader captured real DPI changes and matching colors in the existing post-boot G HUB session. A further Windows reboot was not performed. See [VERIFICATION.md](VERIFICATION.md) for details.
+**167 tests passed.** Isolated packaged Windows checks completed both update-in-place and source-to-Windows installation through actual helpers, replacement and a restarted initialized overlay. Preferences, position and launch options were preserved. Release transport/device responses were fixtures; native process/file operations and app update handlers were real. A separate Python/Tk recovery check continued successfully after its frozen helper exited. See [VERIFICATION.md](VERIFICATION.md).
